@@ -714,12 +714,16 @@ git push origin v1.0.0
 
 On that tag push the workflow:
 
-1. sets up JDK 21 and Android SDK 34 on `ubuntu-latest`,
+1. sets up JDK 21 on `ubuntu-24.04` and uses the runner's preinstalled Android SDK, adding
+   platform 34 and build-tools 34.0.0 to it,
 2. builds the APK with `versionName` = the tag without `v` (`1.0.0`) and an increasing `versionCode`
    from the run number,
-3. copies it to `stickerpak-<version>.apk` and uploads it as a workflow artifact (Actions → the run),
+3. copies it to `stickerpak-<version>.apk`, then packs the CLI with `npm pack` as
+   `stickerpak-<version>.tgz` (the runner's `package.json` version is set from the tag; nothing is
+   committed back), and uploads both files as one workflow artifact (Actions → the run),
 4. creates the GitHub Release for the tag, titled `stickerpak <version>`, with generated release notes
-   and the APK attached. Re-running a tag job uploads over the existing asset instead of failing.
+   and the APK plus CLI tarball attached. Re-running a tag job uploads over the existing assets
+   instead of failing.
 
 **Actions → Android APK → Run workflow** does the same build without publishing a release — useful for
 testing the workflow before tagging.
@@ -758,11 +762,29 @@ or over USB:
 adb install -r stickerpak-1.0.0.apk
 ```
 
+### Install the published CLI
+
+The release also carries the npm package, so the CLI can be installed without cloning the repo:
+
+```bash
+# download stickerpak-1.0.0.tgz from the release page, then
+npm install -g ./stickerpak-1.0.0.tgz
+stickerpak help
+```
+
+The tarball contains `bin/`, `src/`, `docs/`, `README.md` and `package.json`, and its version matches the
+tag. `stickerpak help` (and `doctor`) report that same version. Nothing else is needed — the only
+runtime dependencies are Node 20+ and ffmpeg.
+
 ### Version numbers
 
 `android/app/build.gradle.kts` reads `-PversionName` and `-PversionCode`; the workflow fills them from
 the tag and run number. Local builds keep the defaults (`1.0.0`, `1`), and
 `android/build-apk.sh` builds with those defaults.
+
+The CLI's version lives in `package.json`; `src/limits.js` reads it from there, so bumping
+`package.json` is all it takes for the source build, and the release workflow overrides it with the tag
+for the packed tarball.
 
 ## Troubleshooting
 

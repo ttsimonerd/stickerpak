@@ -18,24 +18,37 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
 
+      # Use the SDK that ships with the Ubuntu image. android-actions/setup-android
+      # is deliberately not used: it installs the legacy "tools" package by default,
+      # which Google has removed, so the job failed with "Failed to find package
+      # 'tools'" before any of our steps ran.
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f | head -n 1)"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          echo "Using $SDKMANAGER from $SDK_ROOT"
+
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0"
 
       - name: Work out the version
         id: version
@@ -104,11 +117,22 @@ jobs:
           echo "file=dist/stickerpak-${{ steps.version.outputs.name }}.apk" >> "$GITHUB_OUTPUT"
           sha256sum dist/*.apk
 
-      - name: Upload APK artifact
+      - name: Pack the CLI
+        id: cli
+        run: |
+          mkdir -p dist
+          # Match the tarball's version to the tag. This only changes the runner's
+          # workspace; the repository's package.json is not committed back.
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')" "${{ steps.version.outputs.name }}"
+          npm pack --pack-destination dist
+          echo "file=dist/stickerpak-${{ steps.version.outputs.name }}.tgz" >> "$GITHUB_OUTPUT"
+          ls -l dist
+
+      - name: Upload release files
         uses: actions/upload-artifact@v4
         with:
-          name: stickerpak-apk-${{ steps.version.outputs.name }}
-          path: dist/*.apk
+          name: stickerpak-${{ steps.version.outputs.name }}
+          path: dist/*
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -118,9 +142,11 @@ jobs:
         run: |
           set -e
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.file }}" --clobber
+            gh release upload "$GITHUB_REF_NAME" \
+              "${{ steps.apk.outputs.file }}" "${{ steps.cli.outputs.file }}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.file }}" \
+            gh release create "$GITHUB_REF_NAME" \
+              "${{ steps.apk.outputs.file }}" "${{ steps.cli.outputs.file }}" \
               --title "stickerpak ${{ steps.version.outputs.name }}" \
               --generate-notes
           fi
