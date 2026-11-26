@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+
 /**
  * Hard limits published by WhatsApp for third-party sticker packs.
  * A pack that breaks one of these is rejected at import time, so every
@@ -7,7 +9,11 @@
  */
 export const KB = 1024;
 
-export const VERSION = '1.0.0';
+// package.json is the single source of truth, so a packed tarball reports the
+// version it was built as.
+export const VERSION = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+).version;
 
 export const WHATSAPP = {
   /** Stickers must be exactly this square size, transparent background. */
