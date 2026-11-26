@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0B0D10</color>
+    <color name="card">#151A1F</color>
+    <color name="card_border">#232A32</color>
+    <color name="text">#E6E8EB</color>
+    <color name="muted">#8B929C</color>
+    <color name="accent">#25D366</color>
+
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+    </style>
+
+    <style name="PackButton" parent="android:Widget.Material.Button.Borderless.Small">
+        <item name="android:textColor">@color/accent</item>
+    </style>
+
+    <style name="DangerButton" parent="android:Widget.Material.Button.Borderless.Small">
+        <item name="android:textColor">#FF6B6B</item>
+    </style>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">StickerPak</string>
+    <string name="title">StickerPak</string>
+    <string name="subtitle">Import a .stickerpak built with the CLI, then add it to WhatsApp.</string>
+    <string name="import_pack">Import .stickerpak</string>
+    <string name="add_to_whatsapp">Add to WhatsApp</string>
+    <string name="delete">Delete</string>
+    <string name="delete_confirm">Remove this pack from the app? Stickers already added to WhatsApp stay until you remove them there.</string>
+    <string name="empty_state">No packs yet.\n\nBuild one with:\nstickerpak build mypack --preview\nthen import dist/mypack.stickerpak</string>
+    <string name="importing">Importing…</string>
+    <string name="imported">Imported %1$s</string>
+    <string name="deleted">Deleted %1$s</string>
+    <string name="import_failed">Import failed</string>
+    <string name="add_failed_title">Could not add the pack</string>
+    <string name="error">Something went wrong</string>
+    <string name="add_failed">WhatsApp could not add this pack. Make sure WhatsApp is installed and the pack has at least 3 stickers.</string>
+    <string name="whatsapp_missing">WhatsApp is not installed. Install WhatsApp, then tap Add to WhatsApp again.</string>
+    <string name="hint">Tip: send the .stickerpak to your phone and open it, or use adb push.</string>
+</resources>

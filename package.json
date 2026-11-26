@@ -1,0 +1,29 @@
+{
+  "name": "stickerpak",
+  "version": "1.0.0",
+  "description": "Quality-first WhatsApp sticker pack maker for the terminal. Lossless-when-possible animated WebP from MP4/GIF, plus an Android app that injects packs into WhatsApp.",
+  "type": "module",
+  "bin": {
+    "stickerpak": "./bin/stickerpak.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check bin/stickerpak.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "docs"
+  ],
+  "keywords": [
+    "whatsapp",
+    "stickers",
+    "webp",
+    "ffmpeg",
+    "cli"
+  ],
+  "license": "MIT"
+}
