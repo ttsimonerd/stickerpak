@@ -20,8 +20,12 @@ import { c, log, sym, humanBytes } from './ui.js';
 import { loadPack, packExists, projectPaths, slugify } from './pack.js';
 import { resolveTools } from './ffmpeg.js';
 import { probeMedia } from './probe.js';
+import { pickFolder, pickFiles } from './picker.js';
 
 const BAR = '─'.repeat(54);
+
+/** Past this many files, ask which ones instead of converting the lot. */
+const PICK_FILES_OVER = 6;
 
 /** Ctrl+C / Ctrl+D, or a stream that ended. Not an error worth a stack trace. */
 const cancelError = () => Object.assign(new Error('cancelled'), { kind: 'cancel' });
@@ -92,17 +96,7 @@ class Prompter {
     // ffmpeg) is running, and both of those discard answers that are already
     // buffered. A queue keeps every line, in order.
     if (process.stdin.isTTY) {
-      this.rl = readline.createInterface({
-        input: process.stdin,
-        output: process.stderr,
-        terminal: true
-      });
-      this.rl.on('line', (line) => this.deliver(line));
-      this.rl.on('close', () => this.end());
-      this.rl.on('SIGINT', () => {
-        say('');
-        this.rl.close();
-      });
+      this.attach();
     } else {
       // No TTY: parse chunks ourselves. readline can emit lines before a
       // listener is attached on file-backed stdin, which loses answers.
@@ -125,6 +119,24 @@ class Prompter {
       });
       process.stdin.resume();
     }
+  }
+
+  /** Readline setup, also used to rebuild it after an interactive component. */
+  attach() {
+    this.rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stderr,
+      terminal: true
+    });
+    this.rl.on('line', (line) => this.deliver(line));
+    this.rl.on('close', () => {
+      if (this.detaching) return;
+      this.end();
+    });
+    this.rl.on('SIGINT', () => {
+      say('');
+      this.rl?.close();
+    });
   }
 
   deliver(value) {
@@ -150,11 +162,37 @@ class Prompter {
     });
   }
 
+  /**
+   * Hand the terminal to an arrow-key component (the folder picker).
+   *
+   * Pausing the interface is not enough: readline keeps its stdin listener and
+   * turns the picker's keystrokes into empty lines, which then answer the next
+   * question. Closing it detaches stdin completely, and a fresh interface takes
+   * over afterwards.
+   */
+  async interactive(fn) {
+    if (!this.rl) return fn();
+    this.detaching = true;
+    try {
+      this.rl.close();
+    } catch {
+      /* already gone */
+    }
+    this.rl = null;
+    try {
+      return await fn();
+    } finally {
+      this.detaching = false;
+      this.attach();
+    }
+  }
+
   close() {
     if (!this.rl) {
       process.stdin.pause();
       return;
     }
+    this.detaching = true;
     try {
       this.rl.close();
     } catch {
@@ -329,12 +367,26 @@ function describeRows(rows) {
  */
 async function askForMedia(p, tools, { existing = 0 } = {}) {
   for (;;) {
-    const raw = await ask(p, 'Drop in videos, GIFs or images (a folder works too; Enter to go back)');
+    const raw = await ask(
+      p,
+      'Drop in videos, GIFs or images (folder ok, "b" browse, "p" pick files; Enter to go back)'
+    );
     if (!raw) return null;
 
     let files;
     try {
-      files = collectMedia(splitPaths(raw));
+      if (raw === 'b' || raw === 'browse') {
+        const picked = await p.interactive(() =>
+          pickFolder({
+            title: 'Which folder has your media?',
+            selectLabel: 'Use everything in this folder'
+          })
+        );
+        if (!picked) continue;
+        files = collectMedia([picked.path]);
+      } else {
+        files = collectMedia(splitPaths(raw));
+      }
     } catch (err) {
       log.warn(err.message);
       continue;
@@ -343,6 +395,28 @@ async function askForMedia(p, tools, { existing = 0 } = {}) {
       log.warn('No supported media there. Try: mp4, mov, webm, mkv, gif, apng, webp, png, jpg.');
       continue;
     }
+
+    // A folder of clips is rarely meant all at once, so let the user untick the
+    // ones they do not want. Piped runs skip this: there is nobody to tick.
+    if (process.stdin.isTTY && (files.length > PICK_FILES_OVER || raw === 'p')) {
+      const picked = await p.interactive(() =>
+        pickFiles({
+          title: 'Which files should become stickers?',
+          files: files.map((file) => {
+            let bytes = 0;
+            try {
+              bytes = fs.statSync(file).size;
+            } catch {
+              /* gone since the scan; conversion will report it */
+            }
+            return { path: file, bytes };
+          })
+        })
+      );
+      if (!picked) continue;
+      files = picked.map((file) => file.path);
+    }
+
     if (existing + files.length > WHATSAPP.maxStickers) {
       log.warn(
         `That is ${files.length} file(s), but a pack holds at most ${WHATSAPP.maxStickers} and ` +
@@ -401,6 +475,27 @@ async function askEmojis(p, { default: fallback = '' } = {}) {
 
 // ------------------------------------------------------------------- flows
 
+/**
+ * The project folder: browse it when we have a terminal, ask for a path when we
+ * do not. The picker starts on "new folder" because a fresh pack almost always
+ * gets its own directory.
+ */
+async function askForPackFolder(p, name) {
+  const suggestion = `./${slugify(name)}`;
+  if (process.stdin.isTTY && process.stderr.isTTY) {
+    const picked = await p.interactive(() =>
+      pickFolder({
+        title: 'Where should the pack live?',
+        allowCreate: true,
+        newFolderName: slugify(name),
+        defaultRow: 'new'
+      })
+    );
+    if (picked) return resolveInputPath(picked.path);
+  }
+  return resolveInputPath(await ask(p, 'Project folder', { default: suggestion }));
+}
+
 async function startNewPack(p, cli, tools, state) {
   stepHeader(1, 5, 'The basics');
   const fallbackName = path.basename(process.cwd()).replace(/[-_]+/g, ' ').trim() || 'My Sticker Pack';
@@ -409,7 +504,7 @@ async function startNewPack(p, cli, tools, state) {
     WHATSAPP.maxNameLength
   );
   let author = await ask(p, 'Your name or handle (the publisher)', { default: 'Unknown' });
-  const dir = resolveInputPath(await ask(p, 'Project folder', { default: `./${slugify(name)}` }));
+  const dir = await askForPackFolder(p, name);
 
   let pack = null;
   if (packExists(dir)) {

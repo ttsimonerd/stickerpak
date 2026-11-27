@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
 /** Run a process without a shell; resolves with stdout/stderr, rejects on non-zero. */
-export function run(command, args, { timeoutMs = 0, maxBuffer = 64 * 1024 * 1024 } = {}) {
+export function run(command, args, { timeoutMs = 0, maxBuffer = 64 * 1024 * 1024, onLine, onStderrLine } = {}) {
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -24,13 +24,36 @@ export function run(command, args, { timeoutMs = 0, maxBuffer = 64 * 1024 * 1024
         }, timeoutMs)
       : null;
 
+    // Line readers for callers that want output as it arrives (ffmpeg -progress
+    // on stdout, showinfo on stderr).
+    const makeFeeder = (callback) => {
+      let pending = '';
+      const feed = (chunk) => {
+        pending += chunk.toString('utf8');
+        const parts = pending.split('\n');
+        pending = parts.pop();
+        for (const line of parts) callback(line.replace(/\r$/, ''));
+      };
+      feed.flush = () => {
+        if (!pending) return;
+        const rest = pending;
+        pending = '';
+        callback(rest.replace(/\r$/, ''));
+      };
+      return feed;
+    };
+    const feedOut = onLine ? makeFeeder(onLine) : null;
+    const feedErr = onStderrLine ? makeFeeder(onStderrLine) : null;
+
     child.stdout.on('data', (d) => {
       outLen += d.length;
       if (outLen <= maxBuffer) out.push(d);
+      feedOut?.(d);
     });
     child.stderr.on('data', (d) => {
       errLen += d.length;
       if (errLen <= maxBuffer) err.push(d);
+      feedErr?.(d);
     });
 
     child.on('error', (e) => {
@@ -40,6 +63,8 @@ export function run(command, args, { timeoutMs = 0, maxBuffer = 64 * 1024 * 1024
 
     child.on('close', (code, signal) => {
       if (timer) clearTimeout(timer);
+      feedOut?.flush();
+      feedErr?.flush();
       const stdout = Buffer.concat(out).toString('utf8');
       const stderr = Buffer.concat(err).toString('utf8');
       if (code === 0) {

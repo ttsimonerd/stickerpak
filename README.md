@@ -92,11 +92,19 @@ step 1/5  The basics
 ──────────────────────────────────────────────────────
 ? Pack name, as it appears in WhatsApp [Cats]
 ? Your name or handle (the publisher) [you]
-? Project folder [./cats]
+
+  Where should the pack live?
+  ~/projects
+    clips/         12 media
+    finished/      stickerpak: Old Cats
+    ✔ Use this folder  ~/projects
+  › + New folder here…  cats
+    ⌨ Type a path instead…
+  ↑↓ move · → open · Enter pick · n new folder · / type a path · q back
 
 step 3/5  Your media
 ──────────────────────────────────────────────────────
-? Drop in videos, GIFs or images (a folder works too; Enter to go back) ./clips
+? Drop in videos, GIFs or images (folder ok, "b" browse, "p" pick files; Enter to go back) ./clips
   3 animations
 
 step 5/5  Ready to convert
@@ -112,9 +120,25 @@ step 5/5  Ready to convert
 ? Start converting? [Y/n]
 ```
 
-Then it converts, tells you which sticker was lossless, and offers the next move (add more, build,
-preview, validate, remove). Every answer has a sensible default, so you can hold Enter through the
-whole thing; `Ctrl+C` at any prompt exits without creating or changing anything.
+A folder holding more than six clips opens a checkbox list before converting (everything ticked):
+Space toggles a file, `a` and `n` select or clear all, Enter converts the ticked ones, `q` goes back.
+Press `p` at the media prompt to open the same list for any folder — useful when one folder mixes a
+few clips you want with a dozen you do not.
+
+Folders are picked, not typed: arrow keys move, `→` or Enter walks into a folder, `..` goes up, and
+`n` creates a new one. Every row shows what is inside it — how many media files, or which pack it
+already holds — because that is how you recognise the right folder. `/` switches to typing a path, `q`
+backs out, and when stdin is not a terminal (scripts, pipes) the wizard falls back to the plain
+question, so nothing about the wizard depends on having a keyboard.
+
+While it converts, one line stays live at the bottom: a bar that fills with real work — ffmpeg's own
+frame count for the file in flight, not a timer — plus which file is encoding, how many are done, what
+the ladder is trying right now (lossless, `q87`, a lower frame rate), the size of that attempt, and how
+long the file has been running. Animated WebP is written in one go at the end, so those encodes are
+tracked from ffmpeg's per-frame filter log instead, which the encoder throttles to its real speed.
+Then it tells you which sticker was lossless and offers the next move (add more, build, preview,
+validate, remove). Every answer has a sensible default, so you can hold
+Enter through the whole thing; `Ctrl+C` at any prompt exits without creating or changing anything.
 
 It is a front door to the same commands below — `stickerpak wizard` opens it explicitly, and
 `stickerpak <pack-folder>` drops you straight into an existing pack. Piped input works too, so a
@@ -639,6 +663,7 @@ did not.
 ```
 bin/stickerpak.js        CLI entry point
 src/wizard.js            the interactive wizard (drives the commands below)
+src/picker.js            arrow-key folder picker used by the wizard
 src/cli.js               command parsing and the commands themselves
 src/convert.js           the quality ladder (lossless → quality search → frame trade)
 src/ffmpeg.js            ffmpeg/ffprobe discovery, capability probing, encoder calls

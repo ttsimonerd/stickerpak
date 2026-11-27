@@ -68,6 +68,49 @@ function pixfmtFor(mode, needsAlpha) {
 }
 
 /**
+ * How many frames one encode of this source will write, so progress can be
+ * turned into a fraction. "keep" uses the source rate.
+ */
+export function expectedFrames({ info = {}, animated, fps, trimSec } = {}) {
+  if (!animated) return 1;
+  const sourceSeconds = (info.durationMs || 0) / 1000;
+  const seconds = Math.max(0.04, trimSec ? Math.min(sourceSeconds || trimSec, trimSec) : sourceSeconds || 0.04);
+  const rate = fps === 'keep' ? info.fps || 15 : Number(fps) || 15;
+  return Math.max(1, Math.round(seconds * rate));
+}
+
+/**
+ * Two live sources feed the bar, because no single one covers every encoder:
+ *
+ *   - `-progress pipe:1` (stdout) prints `frame=N` blocks, which is what a
+ *     normal video encoder reports.
+ *   - libwebp's animated encoder buffers every frame and only muxes the file at
+ *     the end, so `-progress` sits at `frame=0` for the whole encode. The
+ *     `showinfo` filter (stderr, info level) prints `n: N` as each frame comes
+ *     out of the filter chain, which the single-threaded encoder backpressures
+ *     — so it tracks real encoding, frame by frame.
+ *
+ * Whichever reports first wins; reports only move forward, and the final frame
+ * is never announced: the file still has to be measured, and a bar parked at
+ * 100% while nothing happens is a lie.
+ */
+export function createProgressReader(totalFrames, onProgress) {
+  let best = 0;
+  return (line) => {
+    const text = String(line ?? '');
+    const fromProgress = /^frame=(\d+)/.exec(text);
+    const fromShowinfo = /\]\s*n:\s*(\d+)/.exec(text);
+    if (!fromProgress && !fromShowinfo) return;
+    // showinfo counts from zero; add the frame it just printed.
+    const frame = fromProgress ? Number(fromProgress[1]) : Number(fromShowinfo[1]) + 1;
+    const fraction = Math.min(0.99, totalFrames > 1 ? frame / totalFrames : 1);
+    if (fraction <= best + 0.004) return;
+    best = fraction;
+    onProgress?.({ frame, totalFrames, fraction });
+  };
+}
+
+/**
  * Encode one sticker, running the ladder until it fits.
  * Returns a report that callers can print and store.
  */
@@ -77,7 +120,8 @@ export async function encodeSticker({
   outFile,
   tools,
   opts,
-  onAttempt
+  onAttempt,
+  onProgress
 }) {
   const animated = Boolean(opts.animated);
   const budget = opts.budgetBytes;
@@ -92,15 +136,23 @@ export async function encodeSticker({
     const key = `${spec.mode}:${spec.quality ?? '-'}:${spec.fps}`;
     if (cache.has(key)) return cache.get(key);
 
+    // Only interactive runs pay for progress: `-v info` unlocks showinfo, and
+    // piped/quiet runs keep today's exact, silent ffmpeg invocation.
+    const watch = Boolean(onProgress);
     const pixfmt = pixfmtFor(spec.mode, needsAlpha);
-    const filter = buildFilter({
+    const baseFilter = buildFilter({
       fps: animated ? spec.fps : 'keep',
       fit: opts.fit,
       speed: opts.speed,
       pixfmt
     });
+    const filter = watch ? `${baseFilter},showinfo` : baseFilter;
 
-    const args = ['-hide_banner', '-nostdin', '-y', '-v', 'error', '-i', input];
+    const args = ['-hide_banner', '-nostdin', '-y', '-v', watch ? 'info' : 'error'];
+    // Ask ffmpeg to report encoded frames on stdout so the CLI can show real
+    // progress instead of a spinner guessing.
+    if (watch) args.push('-progress', 'pipe:1', '-nostats');
+    args.push('-i', input);
     if (opts.start > 0) args.push('-ss', String(opts.start));
     if (animated && trimSec) args.push('-t', trimSec.toFixed(3));
     if (!animated) args.push('-frames:v', '1');
@@ -121,7 +173,20 @@ export async function encodeSticker({
     if (opts.preset) args.push('-preset', opts.preset);
     args.push('-f', 'webp', spec.file);
 
-    await encodeWebp(tools, args);
+    const totalFrames = expectedFrames({
+      info,
+      animated,
+      fps: animated ? spec.fps : 'keep',
+      trimSec
+    });
+    const readProgress = onProgress
+      ? createProgressReader(totalFrames, (update) => onProgress({ ...update, spec }))
+      : null;
+    await encodeWebp(
+      tools,
+      args,
+      readProgress ? { onLine: readProgress, onStderrLine: readProgress } : {}
+    );
 
     const bytes = fs.statSync(spec.file).size;
     let meta;

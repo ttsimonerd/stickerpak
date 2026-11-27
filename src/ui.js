@@ -97,3 +97,139 @@ export const log = {
   }
 };
 
+// ---------------------------------------------------------------- progress
+
+/** Strip ANSI sequences so a string can be measured. */
+export function plainText(value) {
+  return String(value).replace(/\u001b\[[0-9;]*m/g, '');
+}
+
+const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/**
+ * One live status line for a batch of slow work: how many files are done, how
+ * far the encoder is through the current file, what it is trying at the moment,
+ * and how long this file has been running.
+ *
+ * The bar is honest: each file contributes its real encoded-frame fraction
+ * (see `fraction()`, fed by ffmpeg), never a timer or a guess. When stderr is
+ * not a terminal every method is a no-op, so piped output and --json stay
+ * byte-identical.
+ */
+export function createProgress({ total = 1, stream = process.stderr } = {}) {
+  const live = Boolean(stream.isTTY);
+  let done = 0;
+  let partial = 0;
+  let label = '';
+  let stage = '';
+  let frame = 0;
+  let startedAt = 0;
+  let timer = null;
+  let shown = false;
+
+  const columns = () => stream.columns || 80;
+  const barWidth = () => Math.max(8, Math.min(24, columns() - 64));
+  const clip = (text, max) => (text.length <= max ? text : `${text.slice(0, Math.max(1, max - 1))}…`);
+
+  const build = () => {
+    const width = barWidth();
+    // Files finished, plus the real fraction of the one ffmpeg is writing.
+    const units = done + (label ? partial : 0);
+    const filled = Math.min(width, Math.round((units / Math.max(1, total)) * width));
+    const head = label && filled < width ? 1 : 0;
+    const bar =
+      c.green('█'.repeat(filled)) +
+      (head ? c.cyan('█') : '') +
+      c.grey('░'.repeat(Math.max(0, width - filled - head)));
+    const spin = label ? `${SPINNER[frame % SPINNER.length]} ` : '';
+    // Give the status whatever is left after the bar, counter, name and clock
+    // instead of guessing a fixed width.
+    const pct = label && partial > 0 ? ` ${c.bold(`${Math.round(partial * 100)}%`)}` : '';
+    const room = Math.max(0, columns() - 1 - width - 41 - plainText(pct).length);
+    const extra = stage && room >= 8 ? `${c.grey(' · ')}${c.grey(clip(stage, room))}` : '';
+    const secs = label && startedAt ? `${c.grey(' · ')}${c.grey(humanDuration(Date.now() - startedAt))}` : '';
+    const what = label ? `${c.grey(spin)}${clip(label, 20)}${pct}${extra}${secs}` : c.grey('done');
+    return `  ${bar} ${c.bold(`${done}/${total}`)}  ${what}`;
+  };
+
+  const draw = () => {
+    if (!live) return;
+    let line = build();
+    if (plainText(line).length > columns() - 1) {
+      stage = '';
+      line = build();
+    }
+    try {
+      stream.write(`\r\u001b[2K${line}`);
+    } catch {
+      return; // closed terminal
+    }
+    shown = true;
+  };
+
+  const tick = () => {
+    if (!timer) {
+      timer = setInterval(() => {
+        frame += 1;
+        draw();
+      }, 90);
+      timer.unref?.();
+    }
+  };
+
+  return {
+    /** Start drawing for one file. */
+    begin(name) {
+      if (!live) return;
+      label = String(name);
+      stage = '';
+      partial = 0;
+      startedAt = Date.now();
+      tick();
+      draw();
+    },
+    /** What the encoder is doing right now, e.g. "q87 · 388 KB ✓". */
+    status(text) {
+      if (!live) return;
+      stage = String(text);
+      draw();
+    },
+    /** Real encoder progress for the file in flight, 0..1. */
+    fraction(value) {
+      if (!live) return;
+      const next = Math.max(0, Math.min(1, Number(value) || 0));
+      if (Math.abs(next - partial) < 0.005) return;
+      partial = next;
+      draw();
+    },
+    /** Erase the line so a normal log line can be printed in its place. */
+    clear() {
+      if (!live || !shown) return;
+      try {
+        stream.write('\r\u001b[2K');
+      } catch {
+        /* ignore */
+      }
+      shown = false;
+    },
+    /** One file finished. */
+    complete() {
+      if (!live) return;
+      done = Math.min(total, done + 1);
+      label = '';
+      stage = '';
+      partial = 0;
+      startedAt = 0;
+      this.clear();
+      draw();
+    },
+    /** Clear the line and stop animating. Safe to call twice. */
+    finish() {
+      if (!live) return;
+      this.clear();
+      if (timer) clearInterval(timer);
+      timer = null;
+    }
+  };
+}
+

@@ -6,7 +6,7 @@ import { probeMedia } from './probe.js';
 import { encodeSticker, chooseTargetFps } from './convert.js';
 import { parseWebp } from './webp.js';
 import { WHATSAPP, DEFAULTS, MEDIA_EXTENSIONS, parseSize, VERSION } from './limits.js';
-import { log, c, sym, humanBytes, humanDuration, table, setColor, pad } from './ui.js';
+import { log, c, sym, humanBytes, humanDuration, table, setColor, pad, createProgress } from './ui.js';
 import { createPack, loadPack, packExists, savePack, addSticker, removeStickers, projectPaths } from './pack.js';
 import {
   buildContents,
@@ -92,6 +92,14 @@ function printAttempt(attempt, budget) {
   const size = pad(humanBytes(attempt.bytes).padStart(9), 11);
   const verdict = attempt.bytes <= budget ? c.green(`${sym.ok} fits`) : c.grey('over');
   log.detail(`${pad(label, 10)}${c.grey(fps.padEnd(9))}${size}${verdict}`);
+}
+
+/** Compact form of the same attempt, for the live progress line. */
+function attemptLabel(attempt, budget) {
+  const label = attempt.mode === 'lossless' ? 'lossless' : `q${attempt.quality}`;
+  const fps = attempt.fps === 'keep' ? 'native' : `${attempt.fps}fps`;
+  const fits = attempt.bytes <= budget ? `${sym.ok}` : '';
+  return `${label} ${fps} ${humanBytes(attempt.bytes)}${fits ? ` ${fits}` : ''}`;
 }
 
 function readProjectFiles(dir, pack) {
@@ -252,6 +260,9 @@ export async function cmdAdd(positionals, values) {
 
   const results = [];
   const paths = projectPaths(dir);
+  // Live status line, terminals only: pipes and --json keep today's output.
+  const progress =
+    process.stderr.isTTY && !values.quiet && !values.json ? createProgress({ total: probed.length }) : null;
 
   for (const { file, info } of probed) {
     const animated = mode === 'animated';
@@ -260,6 +271,7 @@ export async function cmdAdd(positionals, values) {
     const sourceSeconds = info.durationMs / 1000;
     const trimSec = animated ? Math.min(sourceSeconds, requestedDuration) : null;
 
+    progress?.clear();
     log.info('');
     log.step(
       `${c.bold(path.basename(file))}  ${c.grey(
@@ -283,36 +295,51 @@ export async function cmdAdd(positionals, values) {
     const stem = String(pack.stickers.length + 1).padStart(2, '0');
     const outFile = path.join(paths.assets, `${stem}.webp`);
     const posterFile = path.join(paths.assets, `${stem}.poster.png`);
-    const report = await encodeSticker({
-      input: file,
-      info,
-      outFile,
-      tools,
-      opts: {
-        animated,
-        fit,
-        fpsTarget: targetFps,
-        trimSec,
-        start,
-        speed,
-        loop: values.loop !== undefined ? Number(values.loop) : DEFAULTS.loop,
-        budgetBytes,
-        allowLossless: !values['no-lossless'],
-        forcedQuality,
-        compressionLevel: DEFAULTS.compressionLevel,
-        preset: values.preset,
-        posterFile
-      },
-      onAttempt: values.quiet ? undefined : printAttempt
-    });
+    progress?.begin(path.basename(file));
+    let report;
+    try {
+      report = await encodeSticker({
+        input: file,
+        info,
+        outFile,
+        tools,
+        opts: {
+          animated,
+          fit,
+          fpsTarget: targetFps,
+          trimSec,
+          start,
+          speed,
+          loop: values.loop !== undefined ? Number(values.loop) : DEFAULTS.loop,
+          budgetBytes,
+          allowLossless: !values['no-lossless'],
+          forcedQuality,
+          compressionLevel: DEFAULTS.compressionLevel,
+          preset: values.preset,
+          posterFile
+        },
+        onAttempt: values.quiet
+          ? undefined
+          : progress
+            ? (attempt, budget) => progress.status(attemptLabel(attempt, budget))
+            : printAttempt,
+        onProgress: progress ? ({ fraction }) => progress.fraction(fraction) : undefined
+      });
+    } catch (err) {
+      progress?.finish();
+      throw err;
+    }
+    progress?.complete();
 
     if (report.width !== WHATSAPP.stickerSize || report.height !== WHATSAPP.stickerSize) {
+      progress?.finish();
       throw new Error(
         `Encoder produced ${report.width}x${report.height}; expected exactly ` +
           `${WHATSAPP.stickerSize}x${WHATSAPP.stickerSize}. This is an ffmpeg bug — please report it.`
       );
     }
     if (report.overBudget && !values.force) {
+      progress?.finish();
       log.fail(
         `Even the smallest encoding is ${humanBytes(report.bytes)} for a ${humanBytes(budgetBytes)} budget. ` +
           `Shorten it with --duration, or --force to keep it anyway (WhatsApp will reject it).`
@@ -361,6 +388,8 @@ export async function cmdAdd(positionals, values) {
       log.detail(c.green('bit-exact: every pixel of the source survived, no lossy WebP pass'));
     }
   }
+
+  progress?.finish();
 
   if (!pack.tray) {
     try {
