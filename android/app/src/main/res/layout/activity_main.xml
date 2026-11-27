@@ -31,6 +31,15 @@
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/importButton"
             android:layout_width="match_parent"

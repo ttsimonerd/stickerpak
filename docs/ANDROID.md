@@ -57,6 +57,41 @@ add a signing config to `app/build.gradle.kts` (or build from Android Studio).
 5. The pack now appears in WhatsApp's sticker tray. Removing it from this app does not remove it from
    WhatsApp; that is done in WhatsApp itself.
 
+## Updating
+
+The app and the CLI version separately. Updating the CLI on the computer never requires touching the
+phone: the app only reads `.stickerpak` files, and that format is stable.
+
+When the app itself changes, replace the APK. Android installs the new copy over the old one and keeps
+`filesDir/packs/`, so imported packs survive. Two routes:
+
+- **Obtainium** (recommended, set up once): install [Obtainium](https://obtainium.imranr.dev/),
+  *Add app*, paste `https://github.com/ttsimonerd/stickerpak`. It watches that repository's GitHub
+  Releases, notifies you, and hands the APK to Android's installer. Background checks default to every
+  six hours (*Settings → Updates*).
+- **Manual**: open the release page on the phone, download `stickerpak-<version>.apk`, tap it, confirm;
+  or `adb install -r stickerpak-<version>.apk` over USB.
+
+Both depend on one rule Android enforces itself: an APK can replace an installed app only if it has the
+same package id (`com.stickerpak.app`), a higher `versionCode` (the workflow uses the run number) and
+the **same signing certificate**.
+
+The default release path is debug-signed, and the debug key is generated fresh on every CI run, so a
+debug-signed release cannot install over an earlier one — Android reports
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE` and the only way in is uninstall (which deletes the imported
+packs) followed by install. Fix that once:
+
+```bash
+android/setup-signing.sh          # creates the key, uploads the four secrets (asks first)
+android/setup-signing.sh --yes    # same, no prompt
+```
+
+It writes `android/release.keystore` and `android/release-signing.txt` (both git-ignored), prints the
+certificate's SHA-256, and uploads `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
+`KEY_PASSWORD`. Back both files up: the key is the app's identity, and losing it means installed copies
+can never be updated again. The printed fingerprint can also go into Obtainium's *Expected signing
+certificate hashes* to pin the first install.
+
 ## How import works
 
 `PackStore.importFromUri` unzips into a cache staging folder, parses `contents.json`, validates the pack
@@ -119,5 +154,10 @@ The first returns one row per imported pack; the second one row per sticker (`st
 - **"WhatsApp could not add this pack"** — WhatsApp is missing, or the pack has fewer than 3 stickers.
 - **The pack vanished after reinstalling the app** — packs live in app storage; re-import the
   `.stickerpak` file.
+- **`INSTALL_FAILED_UPDATE_INCOMPATIBLE` while updating** — the new APK is signed with a different key
+  than the installed app. Uninstall once, install the new APK, re-import the packs, and build later
+  releases with the key from `android/setup-signing.sh`.
+- **Obtainium downloads an update but Android refuses to install it** — same cause: the downloaded APK
+  and the installed app have different signing certificates.
 - **A pack you edited does not update in WhatsApp** — `stickerpak build` bumps `image_data_version` when
   sticker bytes change; delete the pack in WhatsApp and add it again after importing the new file.

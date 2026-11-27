@@ -12,6 +12,7 @@ dist/
 *.keystore
 *.keystore.b64
 android/release.keystore
+android/release-signing.txt
 
 # Android
 android/.gradle/

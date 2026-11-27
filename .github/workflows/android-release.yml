@@ -71,6 +71,13 @@ jobs:
             echo "::notice::No KEYSTORE_BASE64 secret set - building the debug-signed APK."
           fi
 
+      # The debug key is generated fresh on every runner, so a debug-signed APK
+      # cannot install over an earlier stickerpak. android/setup-signing.sh
+      # gives all releases one identity, once.
+      - name: Warn when a tagged release is debug-signed
+        if: github.ref_type == 'tag' && steps.signing.outputs.enabled != 'true'
+        run: echo "::warning::This release is debug-signed with a key unique to this run, so it cannot update an installed copy (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Run android/setup-signing.sh."
+
       - name: Decode signing key
         if: steps.signing.outputs.enabled == 'true'
         env:

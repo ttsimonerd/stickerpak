@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
 
     private PackStore store;
     private LinearLayout packList;
+    private TextView version;
     private TextView emptyState;
     private TextView status;
 
@@ -45,6 +46,8 @@ public class MainActivity extends Activity {
 
         store = new PackStore(this);
         packList = findViewById(R.id.packList);
+        version = findViewById(R.id.version);
+        version.setText(getString(R.string.version_label, BuildConfig.VERSION_NAME));
         emptyState = findViewById(R.id.emptyState);
         status = findViewById(R.id.status);
 

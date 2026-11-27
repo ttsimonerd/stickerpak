@@ -1,6 +1,6 @@
 {
   "name": "stickerpak",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Quality-first WhatsApp sticker pack maker for the terminal. Lossless-when-possible animated WebP from MP4/GIF, plus an Android app that injects packs into WhatsApp.",
   "type": "module",
   "bin": {

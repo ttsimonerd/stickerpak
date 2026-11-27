@@ -787,6 +787,34 @@ or over USB:
 adb install -r stickerpak-1.0.0.apk
 ```
 
+### Updating the app
+
+Two things version separately, and only one of them lives on the phone. Updating the **CLI** on the
+computer never needs a phone update: the `.stickerpak` format is stable and the app only reads those
+files. The **app** changes only when its own release says so, and then the new APK replaces the old one
+in place — imported packs survive.
+
+For the app, the low-effort path is [Obtainium](https://obtainium.imranr.dev/), an open-source updater
+for apps installed outside the Play Store. Install it once, *Add app*, paste
+`https://github.com/ttsimonerd/stickerpak`, and it checks that repository's releases in the background
+(every six hours by default) and offers the new APK with a notification. Tapping **Update** hands the
+download to Android's normal installer — no release page, no file to find. Without Obtainium: download
+`stickerpak-<version>.apk` from the release page on the phone and open it, or `adb install -r` over USB.
+
+Either way Android only accepts the replacement if it is signed with the same key as the installed
+copy. That is what `android/setup-signing.sh` is for: run it once on the computer and it creates
+`android/release.keystore`, prints the certificate's SHA-256, and uploads `KEYSTORE_BASE64`,
+`KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` to the repository:
+
+```bash
+android/setup-signing.sh        # asks first; --yes for scripts
+```
+
+Every release built after that carries one identity and updates in place. Releases built without it are
+debug-signed with a key GitHub generates per run — two such APKs never match — so the first properly
+signed release has to follow one uninstall of the installed build (packs go with it; re-import the
+`.stickerpak` files) and every update after that is a tap.
+
 ### Install the published CLI
 
 The release also carries the npm package, so the CLI can be installed without cloning the repo:
@@ -840,7 +868,8 @@ for the packed tarball.
 - **Gradle download fails offline** — the wrapper needs `gradle-8.11.1-bin.zip` once; build online
   first, or install Gradle 8.11.1 and run `gradle assembleDebug`.
 - **`INSTALL_FAILED_UPDATE_INCOMPATIBLE`** — the phone already has the app signed with a different key:
-  `adb uninstall com.stickerpak.app` and install again.
+  `adb uninstall com.stickerpak.app` and install again, then build future releases with the key from
+  `android/setup-signing.sh` so this does not happen again.
 
 ### Android app
 

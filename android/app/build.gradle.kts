@@ -13,7 +13,7 @@ android {
 
         // CI passes these from the git tag: ./gradlew assembleRelease -PversionName=1.2.3 -PversionCode=42
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "1.1.0"
 
         // WhatsApp discovers sticker apps through this exact authority pattern.
         buildConfigField(
