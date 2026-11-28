@@ -81,9 +81,9 @@ export async function capabilities(tools) {
  */
 const OPTION_ERROR = /Unrecognized option|Option .* not found|Invalid argument|Error setting option/i;
 
-export async function encodeWebp(tools, args, { onLine, onStderrLine } = {}) {
+export async function encodeWebp(tools, args, { onLine, onStderrLine, timeoutMs = 0 } = {}) {
   try {
-    return await run(tools.ffmpeg, args, { onLine, onStderrLine });
+    return await run(tools.ffmpeg, args, { onLine, onStderrLine, timeoutMs });
   } catch (err) {
     const msg = `${err.stderr || ''}`;
     if (OPTION_ERROR.test(msg)) {
@@ -98,7 +98,7 @@ export async function encodeWebp(tools, args, { onLine, onStderrLine } = {}) {
         return true;
       });
       try {
-        return await run(tools.ffmpeg, relaxed, { onLine, onStderrLine });
+        return await run(tools.ffmpeg, relaxed, { onLine, onStderrLine, timeoutMs });
       } catch (retry) {
         retry.message = `${retry.message}\n${lastErrorLines(retry.stderr)}`;
         throw retry;

@@ -72,7 +72,7 @@ export function run(command, args, { timeoutMs = 0, maxBuffer = 64 * 1024 * 1024
       } else {
         const reason = timedOut ? 'timed out' : signal ? `signal ${signal}` : `exit ${code}`;
         const error = new Error(`${command.split('/').pop()} ${reason}`);
-        Object.assign(error, { command, args, code, stderr, stdout });
+        Object.assign(error, { command, args, code, stderr, stdout, timedOut });
         reject(error);
       }
     });
