@@ -23,7 +23,21 @@ silently ignore the pack.
 
 ## Build
 
-Requirements: JDK 17–21 (not 25 — AGP 8.x rejects it) and Android SDK platform 34.
+| Tool | Version | Notes |
+| --- | --- | --- |
+| JDK | 17–21 | AGP 8.7.3 rejects JDK 25; JDK 21 is the safest choice |
+| Android SDK Platform | 34 | `sdkmanager "platforms;android-34" "build-tools;34.0.0"` |
+| Gradle | via `./gradlew` | wrapper pins 8.11.1 and downloads it on first run |
+| Internet | first build only | Gradle distribution + AGP + Android SDK artifacts |
+
+Install the SDK pieces if you do not have them (skip if Android Studio is already set up):
+
+```bash
+export ANDROID_HOME=$HOME/Android/Sdk
+$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+  "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+  "cmdline-tools;latest"
+```
 
 ```bash
 cd android
@@ -32,16 +46,66 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # or set ANDROID_HOME
 # → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-A prebuilt debug APK is included at `android/stickerpak-debug.apk`.
+`local.properties` is git-ignored; either it or `ANDROID_HOME` must point at the SDK. If your default
+`java` is too new, point Gradle at a JDK 17–21 instead of changing your system Java:
 
-Install it:
+```bash
+cd android
+JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/android-sdk \
+  ./gradlew assembleDebug --no-daemon
+```
+
+### One-step script
+
+`android/build-apk.sh` checks the JDK (17–21, with `javac`), finds the SDK and platform 34, writes
+`local.properties` when it is missing, then runs Gradle:
+
+```bash
+android/build-apk.sh                        # debug APK
+android/build-apk.sh --install              # build, then adb install -r
+android/build-apk.sh --release              # release APK (needs a signing config)
+android/build-apk.sh --clean                # gradle clean first
+android/build-apk.sh --java-home /path/to/jdk-21
+```
+
+When something is missing it says what and how to fix it instead of failing inside Gradle, and it
+prints the APK path plus the `adb install` command when it succeeds.
+
+A prebuilt debug APK is included at `android/stickerpak-debug.apk` (about 35 KB), so you can skip
+building entirely if you only want to install it.
+
+### Build from Android Studio
+
+**File → Open →** select the `android/` folder, let Gradle sync (it will fetch AGP 8.7.3 and the SDK 34
+platform), then **Run ▶** with a phone or emulator selected. The APK lands in the same
+`app/build/outputs/apk/debug/` directory.
+
+### Install
 
 ```bash
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+# or the prebuilt one
+adb install -r android/stickerpak-debug.apk
 ```
 
-The debug APK is signed with the standard debug key, which is fine for sideloading. For a release build,
-add a signing config to `app/build.gradle.kts` (or build from Android Studio).
+The debug APK is signed with the standard debug key, which is fine for sideloading.
+
+### Release build
+
+Add a signing config to `android/app/build.gradle.kts` (or use Android Studio's *Generate Signed
+Bundle / APK*), then:
+
+```bash
+cd android
+./gradlew assembleRelease   # → app/build/outputs/apk/release/app-release-unsigned.apk
+# or: android/build-apk.sh --release
+```
+
+Without a signing config the release APK is unsigned (`app-release-unsigned.apk`); sign it with
+`apksigner` or let Android Studio do it. For releases published from GitHub, `android/setup-signing.sh`
+generates the key and uploads it as repository secrets (see [Updating](#updating)).
+
+`minSdk` is 24, `targetSdk` 34, namespace and application id `com.stickerpak.app`.
 
 ## Use
 
@@ -69,8 +133,9 @@ When the app itself changes, replace the APK. Android installs the new copy over
   *Add app*, paste `https://github.com/ttsimonerd/stickerpak`. It watches that repository's GitHub
   Releases, notifies you, and hands the APK to Android's installer. Background checks default to every
   six hours (*Settings → Updates*).
-- **Manual**: open the release page on the phone, download `stickerpak-<version>.apk`, tap it, confirm;
-  or `adb install -r stickerpak-<version>.apk` over USB.
+- **Manual**: open the release page on the phone (the app's footer, `version … · check for updates`,
+  links straight to it), download `stickerpak-<version>.apk`, tap it, confirm; or
+  `adb install -r stickerpak-<version>.apk` over USB.
 
 Both depend on one rule Android enforces itself: an APK can replace an installed app only if it has the
 same package id (`com.stickerpak.app`), a higher `versionCode` (the workflow uses the run number) and

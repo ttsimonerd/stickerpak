@@ -3,7 +3,9 @@
     <string name="app_name">StickerPak</string>
     <string name="title">StickerPak</string>
     <string name="subtitle">Import a .stickerpak built with the CLI, then add it to WhatsApp.</string>
-    <string name="version_label">version %1$s</string>
+    <string name="version_footer">version %1$s · check for updates</string>
+    <string name="release_url" translatable="false">https://github.com/ttsimonerd/stickerpak/releases/latest</string>
+    <string name="no_browser">No app is installed that can open links.</string>
     <string name="import_pack">Import .stickerpak</string>
     <string name="add_to_whatsapp">Add to WhatsApp</string>
     <string name="delete">Delete</string>

@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
 
     private PackStore store;
     private LinearLayout packList;
-    private TextView version;
+    private TextView versionFooter;
     private TextView emptyState;
     private TextView status;
 
@@ -46,8 +46,9 @@ public class MainActivity extends Activity {
 
         store = new PackStore(this);
         packList = findViewById(R.id.packList);
-        version = findViewById(R.id.version);
-        version.setText(getString(R.string.version_label, BuildConfig.VERSION_NAME));
+        versionFooter = findViewById(R.id.versionFooter);
+        versionFooter.setText(getString(R.string.version_footer, BuildConfig.VERSION_NAME));
+        versionFooter.setOnClickListener(v -> openReleasePage());
         emptyState = findViewById(R.id.emptyState);
         status = findViewById(R.id.status);
 
@@ -167,6 +168,15 @@ public class MainActivity extends Activity {
                     render();
                 })
                 .show();
+    }
+
+    private void openReleasePage() {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.release_url)));
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            showError(getString(R.string.error), getString(R.string.no_browser));
+        }
     }
 
     private void setStatus(String message) {
